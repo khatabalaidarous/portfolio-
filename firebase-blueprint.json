@@ -1,0 +1,135 @@
+{
+  "entities": {
+    "PortfolioProfile": {
+      "title": "PortfolioProfile",
+      "description": "Published personal portfolio profile for الخطاب عبدالوهاب العيدروس. Publicly readable, writable exclusively by the verified owner Google account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the portfolio owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "shortName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "kicker": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "leadBio": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "availability": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "portraitUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "workspaceUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "aboutHeading": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "aboutParagraphs": {
+          "type": "array",
+          "description": "Short biography paragraphs (max 10)."
+        },
+        "principles": {
+          "type": "array",
+          "description": "Core engineering principles (max 10)."
+        },
+        "stats": {
+          "type": "array",
+          "description": "Key portfolio summary counters (max 12)."
+        },
+        "skills": {
+          "type": "array",
+          "description": "Skills, frameworks, languages, and databases (max 60)."
+        },
+        "projects": {
+          "type": "array",
+          "description": "Completed systems and portfolio projects (max 40)."
+        },
+        "experience": {
+          "type": "array",
+          "description": "Career milestones and roles (max 30)."
+        },
+        "socials": {
+          "type": "array",
+          "description": "Public social profile links (max 12)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp set at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every owner edit."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "shortName",
+        "roleTitle",
+        "headline",
+        "email",
+        "phone",
+        "skills",
+        "projects",
+        "experience",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/portfolio/{profileId}": {
+      "schema": {
+        "$ref": "#/entities/PortfolioProfile"
+      },
+      "description": "Single published portfolio document at /portfolio/main. Public get access; create, update, and delete strictly restricted to verified owner email khatabalaidarous@gmail.com."
+    }
+  }
+}

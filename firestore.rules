@@ -1,0 +1,175 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isPortfolioOwner() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'khatabalaidarous@gmail.com';
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidMapList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function allowedProfileKeys() {
+      return [
+        'ownerId',
+        'name',
+        'shortName',
+        'roleTitle',
+        'kicker',
+        'headline',
+        'leadBio',
+        'location',
+        'availability',
+        'email',
+        'phone',
+        'portraitUrl',
+        'workspaceUrl',
+        'aboutHeading',
+        'aboutParagraphs',
+        'principles',
+        'stats',
+        'skills',
+        'projects',
+        'experience',
+        'socials',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function requiredProfileKeys() {
+      return [
+        'ownerId',
+        'name',
+        'shortName',
+        'roleTitle',
+        'headline',
+        'email',
+        'phone',
+        'skills',
+        'projects',
+        'experience',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function isValidProfile(data) {
+      return isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.name, 1, 120)
+        && isBoundedString(data.shortName, 1, 120)
+        && isBoundedString(data.roleTitle, 1, 160)
+        && (!('kicker' in data) || isBoundedString(data.kicker, 0, 80))
+        && isBoundedString(data.headline, 1, 240)
+        && (!('leadBio' in data) || isBoundedString(data.leadBio, 0, 400))
+        && (!('location' in data) || isBoundedString(data.location, 0, 120))
+        && (!('availability' in data) || isBoundedString(data.availability, 0, 120))
+        && isBoundedString(data.email, 3, 180)
+        && isBoundedString(data.phone, 0, 40)
+        && (!('portraitUrl' in data) || isBoundedString(data.portraitUrl, 0, 500))
+        && (!('workspaceUrl' in data) || isBoundedString(data.workspaceUrl, 0, 500))
+        && (!('aboutHeading' in data) || isBoundedString(data.aboutHeading, 0, 200))
+        && (!('aboutParagraphs' in data) || isValidStringList(data.aboutParagraphs, 10))
+        && (!('principles' in data) || isValidMapList(data.principles, 10))
+        && (!('stats' in data) || isValidMapList(data.stats, 12))
+        && isValidMapList(data.skills, 60)
+        && isValidMapList(data.projects, 40)
+        && isValidMapList(data.experience, 30)
+        && (!('socials' in data) || isValidMapList(data.socials, 12))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Portfolio Document: Public Get, Verified Owner Write Only ---
+    match /portfolio/{profileId} {
+      // Single-document public read for the published portfolio card.
+      // Collection listing is intentionally denied to prevent scraping.
+      allow get: if isValidId(profileId) && profileId == 'main';
+      allow list: if false;
+
+      allow create: if isPortfolioOwner()
+        && isValidId(profileId)
+        && profileId == 'main'
+        && incoming().keys().hasAll(requiredProfileKeys())
+        && incoming().keys().hasOnly(allowedProfileKeys())
+        && isValidProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isPortfolioOwner()
+        && isValidId(profileId)
+        && profileId == 'main'
+        && isValidProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'shortName',
+            'roleTitle',
+            'kicker',
+            'headline',
+            'leadBio',
+            'location',
+            'availability',
+            'email',
+            'phone',
+            'portraitUrl',
+            'workspaceUrl',
+            'aboutHeading',
+            'aboutParagraphs',
+            'principles',
+            'stats',
+            'skills',
+            'projects',
+            'experience',
+            'socials',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isPortfolioOwner()
+        && isValidId(profileId)
+        && profileId == 'main';
+    }
+  }
+}
