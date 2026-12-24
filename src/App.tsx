@@ -24,6 +24,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  isOfflineOrNetworkError,
   OperationType,
   OWNER_EMAIL,
   PORTFOLIO_COLLECTION,
@@ -34,6 +35,25 @@ import {
 import { ProfileData, ProjectItem } from './types/profile';
 
 const THEME_STORAGE_KEY = 'khatab_portfolio_theme_v1';
+const PROFILE_CACHE_KEY = 'khatab_portfolio_cloud_cache_v1';
+
+function loadCachedProfile(): ProfileData {
+  try {
+    const raw = window.localStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return DEFAULT_PROFILE;
+    return mergeProfile(JSON.parse(raw) as Partial<ProfileData>);
+  } catch {
+    return DEFAULT_PROFILE;
+  }
+}
+
+function saveCachedProfile(profile: ProfileData) {
+  try {
+    window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function loadSavedTheme(): boolean {
   try {
@@ -77,9 +97,10 @@ function mergeProfile(data: Partial<ProfileData>): ProfileData {
 }
 
 export default function App() {
-  const [profile, setProfile] = useState<ProfileData>(DEFAULT_PROFILE);
+  const [profile, setProfile] = useState<ProfileData>(loadCachedProfile);
   const [hasRemoteDoc, setHasRemoteDoc] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [isDark, setIsDark] = useState<boolean>(loadSavedTheme);
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -90,48 +111,64 @@ export default function App() {
   const isOwner = Boolean(
     user &&
       user.emailVerified &&
-      user.email?.toLowerCase() === OWNER_EMAIL
+      user.email?.trim().toLowerCase() === OWNER_EMAIL
   );
-
-  useEffect(() => {
-    void testConnection();
-  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
+      setAuthReady(true);
     });
     return unsubscribe;
   }, []);
 
-  // Load published portfolio from Firestore once on mount (public get, no list query)
+  // Load published portfolio from Firestore once auth initializes (and retry when back online)
   useEffect(() => {
+    if (!authReady) return;
     let active = true;
+
     const loadProfile = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+      const reachable = await testConnection();
+      if (!active || !reachable) return;
+
       const path = `${PORTFOLIO_COLLECTION}/${PORTFOLIO_DOC_ID}`;
       try {
         const snapshot = await getDoc(doc(db, PORTFOLIO_COLLECTION, PORTFOLIO_DOC_ID));
         if (!active) return;
         if (snapshot.exists()) {
+          const merged = mergeProfile(snapshot.data() as Partial<ProfileData>);
           setHasRemoteDoc(true);
-          setProfile(mergeProfile(snapshot.data() as Partial<ProfileData>));
+          setProfile(merged);
+          saveCachedProfile(merged);
         } else {
           setHasRemoteDoc(false);
         }
       } catch (error) {
-        if (!active) return;
+        if (!active || isOfflineOrNetworkError(error)) {
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.GET, path);
         } catch {
-          // Gracefully keep rendering DEFAULT_PROFILE if network/offline error occurs
+          // Gracefully keep rendering cached/DEFAULT_PROFILE
         }
       }
     };
+
     void loadProfile();
+    const handleOnline = () => {
+      void loadProfile();
+    };
+    window.addEventListener('online', handleOnline);
+
     return () => {
       active = false;
+      window.removeEventListener('online', handleOnline);
     };
-  }, []);
+  }, [authReady]);
 
   useEffect(() => {
     document.title = `${profile.name} — الملف الشخصي`;
@@ -187,18 +224,24 @@ export default function App() {
         });
         setHasRemoteDoc(true);
       }
-      setProfile(mergeProfile(cleanPayload));
+      const merged = mergeProfile(cleanPayload);
+      setProfile(merged);
+      saveCachedProfile(merged);
       setEditorOpen(false);
     } catch (error) {
-      setSaveError('تعذر حفظ التعديلات. تأكد من تسجيل الدخول بحساب المالك الموثّق.');
-      try {
-        handleFirestoreError(
-          error,
-          hasRemoteDoc ? OperationType.UPDATE : OperationType.CREATE,
-          path
-        );
-      } catch {
-        // Error logged structurally inside handleFirestoreError
+      if (isOfflineOrNetworkError(error)) {
+        setSaveError('تعذر الاتصال بقاعدة البيانات حالياً. تحقق من الإنترنت وحاول مجدداً.');
+      } else {
+        setSaveError('تعذر حفظ التعديلات. تأكد من تسجيل الدخول بحساب المالك الموثّق.');
+        try {
+          handleFirestoreError(
+            error,
+            hasRemoteDoc ? OperationType.UPDATE : OperationType.CREATE,
+            path
+          );
+        } catch {
+          // Error logged structurally inside handleFirestoreError
+        }
       }
     } finally {
       setSaving(false);
@@ -222,13 +265,22 @@ export default function App() {
         setHasRemoteDoc(false);
       }
       setProfile(DEFAULT_PROFILE);
+      try {
+        window.localStorage.removeItem(PROFILE_CACHE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       setEditorOpen(false);
     } catch (error) {
-      setSaveError('تعذر استعادة الإعدادات الافتراضية.');
-      try {
-        handleFirestoreError(error, OperationType.DELETE, path);
-      } catch {
-        // Logged
+      if (isOfflineOrNetworkError(error)) {
+        setSaveError('تعذر الاتصال بقاعدة البيانات حالياً. تحقق من الإنترنت وحاول مجدداً.');
+      } else {
+        setSaveError('تعذر استعادة الإعدادات الافتراضية.');
+        try {
+          handleFirestoreError(error, OperationType.DELETE, path);
+        } catch {
+          // Logged
+        }
       }
     } finally {
       setSaving(false);

@@ -22,6 +22,13 @@ export function OwnerAuthModal({
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (open && isOwner) {
+      onAuthorized();
+      onClose();
+    }
+  }, [open, isOwner, onAuthorized, onClose]);
+
+  useEffect(() => {
     if (!open) return;
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -32,12 +39,66 @@ export function OwnerAuthModal({
 
   if (!open) return null;
 
+  const getReadableAuthError = (err: unknown): { message: string; code?: string } => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+
+    switch (code) {
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request':
+        return { message: '', code };
+      case 'auth/popup-blocked':
+        return {
+          message:
+            'المتصفح منع نافذة تسجيل الدخول المنبثقة. يرجى السماح بالنوافذ المنبثقة لهذا الموقع أو فتح التطبيق في نافذة جديدة.',
+          code,
+        };
+      case 'auth/unauthorized-domain':
+        return {
+          message:
+            'هذا الرابط غير مضاف ضمن النطاقات المصرح بها في Firebase Authentication. افتح رابط التطبيق الرسمي أو أضف النطاق في إعدادات Firebase.',
+          code,
+        };
+      case 'auth/operation-not-allowed':
+        return {
+          message:
+            'تسجيل الدخول عبر Google غير مفعّل حالياً في إعدادات Firebase Authentication.',
+          code,
+        };
+      case 'auth/network-request-failed':
+        return {
+          message:
+            'تعذر الوصول إلى خادم تسجيل الدخول من متصفحك. تحقق من اتصال الإنترنت، أو عطّل مانع الإعلانات مؤقتاً، أو جرّب شبكة أخرى ثم أعد المحاولة.',
+          code,
+        };
+      case 'auth/web-storage-unsupported':
+        return {
+          message:
+            'المتصفح يحظر تخزين الجلسة داخل الإطار. افتح رابط التطبيق مباشرة في تبويب مستقل وحاول مجدداً.',
+          code,
+        };
+      default:
+        return {
+          message: code
+            ? `تعذر تسجيل الدخول (${code}). جرّب فتح الموقع في تبويب مستقل أو السماح بالنوافذ المنبثقة.`
+            : 'تعذر إتمام تسجيل الدخول. جرّب فتح الموقع في تبويب مستقل أو السماح بالنوافذ المنبثقة.',
+          code,
+        };
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setError('');
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('جهازك غير متصل بالإنترنت حالياً. تحقق من الاتصال ثم أعد المحاولة.');
+      return;
+    }
     setLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      const signedEmail = cred.user.email?.toLowerCase();
+      const signedEmail = cred.user.email?.trim().toLowerCase();
       if (signedEmail === OWNER_EMAIL && cred.user.emailVerified) {
         onAuthorized();
         onClose();
@@ -47,15 +108,8 @@ export function OwnerAuthModal({
         );
       }
     } catch (err) {
-      if (
-        err instanceof Error &&
-        (err.message.includes('popup-closed-by-user') ||
-          err.message.includes('cancelled-popup-request'))
-      ) {
-        setError('');
-      } else {
-        setError('تعذر إتمام تسجيل الدخول. يرجى المحاولة مرة أخرى.');
-      }
+      const readable = getReadableAuthError(err);
+      setError(readable.message);
     } finally {
       setLoading(false);
     }
@@ -135,7 +189,11 @@ export function OwnerAuthModal({
               className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
             >
               <span>
-                {loading ? 'جاري التحقق...' : 'تسجيل الدخول بحساب Google'}
+                {loading
+                  ? 'جاري التحقق...'
+                  : error
+                    ? 'إعادة المحاولة عبر Google'
+                    : 'تسجيل الدخول بحساب Google'}
               </span>
             </button>
           )}
