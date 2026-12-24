@@ -1,11 +1,29 @@
-import { useEffect, useState } from 'react';
-import { LogOut, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
+import { LogOut, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { storage } from '../firebase';
+import { SafeImage } from './SafeImage';
 import {
   ProfileData,
   ProjectCategory,
   SkillCategory,
   SkillItem,
 } from '../types/profile';
+
+const PRESET_PORTRAITS = [
+  {
+    label: 'التصميم التقني',
+    url: '/assets/aistudio/1794776576314_11196d35.jpg',
+  },
+  {
+    label: 'الصورة الشخصية',
+    url: '/assets/aistudio/1794602132220_2_78aba77c.jpg',
+  },
+  {
+    label: 'مساحة العمل',
+    url: '/src/assets/images/workspace_editorial_1797959361225.jpg',
+  },
+];
 
 interface EditProfileDrawerProps {
   open: boolean;
@@ -72,11 +90,53 @@ export function EditProfileDrawer({
   const [newProjectTools, setNewProjectTools] = useState('');
   const [newProjectSummary, setNewProjectSummary] = useState('');
 
+  // Image upload state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageError, setImageError] = useState('');
+
   useEffect(() => {
     if (open) {
       setDraft(profile);
+      setImageError('');
     }
   }, [open, profile]);
+
+  const handleUploadImage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setImageError('يرجى اختيار ملف صورة صالح (JPG أو PNG أو WebP).');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError('حجم الصورة يجب أن يكون أقل من 5 ميجابايت.');
+      return;
+    }
+
+    setImageError('');
+    setUploadingImage(true);
+    try {
+      const safeExt = file.name.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '') || 'jpg';
+      const storageRef = ref(storage, `portfolio/portrait_${Date.now()}.${safeExt}`);
+      await uploadBytes(storageRef, file, { contentType: file.type });
+      const downloadUrl = await getDownloadURL(storageRef);
+      if (downloadUrl.length > 500) {
+        setImageError('رابط الصورة الناتج طويل جداً. يمكنك استخدام رابط خارجي مختصر.');
+        return;
+      }
+      setDraft((prev) => ({ ...prev, portraitUrl: downloadUrl }));
+    } catch {
+      setImageError(
+        'تعذر رفع الصورة مباشرة. تأكد من تفعيل Firebase Storage، أو الصق رابط صورة مباشر (https://...) أو اختر من الصور الجاهزة.'
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -266,6 +326,93 @@ export function EditProfileDrawer({
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
           {activeTab === 'identity' ? (
             <>
+              {/* Profile / Hero Image Control */}
+              <div className="p-4 rounded-xl bg-[#F6F6F4] dark:bg-[#16161D] border border-[#E4E4E7] dark:border-[#252530] space-y-4">
+                <div className="flex items-start gap-4">
+                  <div className="w-20 aspect-[3/4] shrink-0 rounded-xl overflow-hidden bg-[#08111E] border border-[#E4E4E7] dark:border-[#27272E]">
+                    <SafeImage
+                      src={draft.portraitUrl}
+                      alt="معاينة الصورة"
+                      fallbackTitle="صورة"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-2.5">
+                    <p className="text-xs font-semibold text-[#0E0E10] dark:text-white">
+                      صورة الملف الشخصي
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => {
+                          void handleUploadImage(e);
+                        }}
+                        className="sr-only"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingImage}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{uploadingImage ? 'جاري الرفع...' : 'رفع من الجهاز'}</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {PRESET_PORTRAITS.map((preset) => {
+                        const selected = draft.portraitUrl === preset.url;
+                        return (
+                          <button
+                            key={preset.url}
+                            type="button"
+                            onClick={() => {
+                              setImageError('');
+                              setDraft((prev) => ({ ...prev, portraitUrl: preset.url }));
+                            }}
+                            className={`px-2.5 h-7 text-[11px] font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                              selected
+                                ? 'bg-[#2563EB]/12 border-[#2563EB] text-[#2563EB] dark:text-[#60A5FA]'
+                                : 'bg-white dark:bg-[#0B0B0F] border-[#D4D4D8] dark:border-[#27272E] text-[#52525B] dark:text-[#A1A1AA] hover:text-[#0E0E10] dark:hover:text-white'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-[#52525B] dark:text-[#A1A1AA] mb-1">
+                    أو الصق رابط الصورة مباشرة (https://...)
+                  </label>
+                  <input
+                    type="url"
+                    dir="ltr"
+                    value={draft.portraitUrl}
+                    onChange={(e) => {
+                      setImageError('');
+                      setDraft((prev) => ({ ...prev, portraitUrl: e.target.value }));
+                    }}
+                    placeholder="https://example.com/photo.jpg"
+                    className={`${fieldClasses} h-9 text-xs text-right font-mono`}
+                  />
+                </div>
+
+                {imageError ? (
+                  <p role="alert" className="text-xs font-medium text-[#DC2626] dark:text-[#F87171]">
+                    {imageError}
+                  </p>
+                ) : null}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8] mb-1.5">

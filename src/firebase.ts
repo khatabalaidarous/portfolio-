@@ -5,6 +5,7 @@ import {
   getDocFromServer,
   initializeFirestore,
 } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 import { ProfileData } from './types/profile';
 
@@ -21,6 +22,7 @@ export const db = initializeFirestore(
   firebaseConfig.firestoreDatabaseId
 );
 export const auth = getAuth(app);
+export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -114,6 +116,21 @@ function clampString(value: string | undefined, maxLen: number): string {
   return (value ?? '').trim().slice(0, maxLen);
 }
 
+function sanitizeImageUrl(value: string | undefined): string {
+  const trimmed = clampString(value, 500);
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Programmatically guarantees outgoing portfolio mutations strictly satisfy
  * firebase-blueprint.json bounds and allowed key constraints.
@@ -130,8 +147,8 @@ export function sanitizeProfilePayload(profile: ProfileData) {
     availability: clampString(profile.availability, 120),
     email: clampString(profile.email, 180) || OWNER_EMAIL,
     phone: clampString(profile.phone, 40),
-    portraitUrl: clampString(profile.portraitUrl, 500),
-    workspaceUrl: clampString(profile.workspaceUrl, 500),
+    portraitUrl: sanitizeImageUrl(profile.portraitUrl),
+    workspaceUrl: sanitizeImageUrl(profile.workspaceUrl),
     aboutHeading: clampString(profile.aboutHeading, 200),
     aboutParagraphs: (profile.aboutParagraphs || [])
       .slice(0, 10)
